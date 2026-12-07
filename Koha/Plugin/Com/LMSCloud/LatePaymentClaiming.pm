@@ -41,14 +41,14 @@ use Koha::Plugin::Com::LMSCloud::LatePaymentClaiming::LatePaymentClaiming;
 use Koha::Plugin::Com::LMSCloud::LatePaymentClaiming::CheckExecution;
 use Koha::Plugin::Com::LMSCloud::LatePaymentClaiming::Compat;
 
-our $VERSION = "1.3.0";
+our $VERSION = "1.3.1";
 our $MINIMUM_VERSION = "22.11";
 
 our $metadata = {
     name            => 'Gebührenmahnung',
     author          => 'LMSCloud GmbH',
     date_authored   => '2026-02-15',
-    date_updated    => "2026-11-12",
+    date_updated    => "2026-12-07",
     minimum_version => $MINIMUM_VERSION,
     maximum_version => undef,
     version         => $VERSION,
@@ -276,8 +276,13 @@ sub intranet_js {
     my $intranetJSadd = q^
         <script>
         $(document).ready( function() {
-            if ( $('#patron_messages.circmessage,#circmessages.circmessage').length > 0 ) {
-                var msgPanel = $('#patron_messages.circmessage,#circmessages.circmessage').first();
+            // message panel of the patron details page (#patron_messages) or of the checkout page (#circmessages)
+            var msgPanel = $('#patron_messages.circmessage,#circmessages.circmessage').first();
+            if ( msgPanel.length == 0 && $('body#circ_circulation').length > 0 ) {
+                // Koha 25.11 prints an empty id for the message panel of the checkout page
+                msgPanel = $('div.circmessage.attention,div.circmessage.warning').first();
+            }
+            if ( msgPanel.length > 0 ) {
                 if ( $('input[name="borrowernumber"]').length > 0 ) {
                     var patron = $('input[name="borrowernumber"]').first().val();
                     if ( patron && patron.length > 0 ) {
@@ -292,7 +297,7 @@ sub intranet_js {
                                     var claimDate = result.data[0].creationdate;
                                     var level = result.data[0].level;
                                     
-                                    if ( ! msgPanel.hasClass("attention") ) {
+                                    if ( ! msgPanel.hasClass("attention") && ! msgPanel.hasClass("warning") ) {
                                         msgPanel.addClass("attention");
                                     }
                                     
