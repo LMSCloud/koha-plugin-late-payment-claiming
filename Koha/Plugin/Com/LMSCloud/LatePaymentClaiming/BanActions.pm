@@ -119,7 +119,11 @@ sub executeBanActions {
                 $self->addFeeAction($patron,$ban_action->{parameter},$templateVars);
             }
             elsif ( $ban_action->{action} eq 'letter' ) {
-                $self->sendLetterAction($patron,$ban_action->{parameter},$templateVars);
+                my $result = $self->sendLetterAction($patron,$ban_action->{parameter},$templateVars);
+                if ( $result ) {
+                    $ban_action->{result} = $result;
+                    $ban_action->{description} = ( $ban_action->{description} // '' ) . ' [' . $result . ']';
+                }
             }
         }
     }
@@ -177,8 +181,10 @@ sub sendLetterAction {
         my $admin_email_address = $library->branchemail;
         my $notice_email        = '';
         $notice_email = $patron->notice_email_address if ( $letter_transport_type eq 'email' );
+        my @problems;
         if ( $letter_transport_type eq 'email' && !$notice_email ) {
             $letter_transport_type = 'print';
+            push @problems, 'keine E-Mail-Adresse vorhanden, Benachrichtigung wird als Druck erzeugt';
         }
 
         try {
@@ -192,17 +198,30 @@ sub sendLetterAction {
                 message_transport_type => $letter_transport_type,
             );
             
-            my $message_id = C4::Letters::EnqueueLetter(
-                {   letter                 => $prepared_letter,
-                    borrowernumber         => $patron->borrowernumber,
-                    message_transport_type => $letter_transport_type,
-                    from_address           => $admin_email_address,
-                    to_address             => $notice_email,
-                    branchcode             => $patron->branchcode
+            # GetPreparedLetter returns nothing if there is no letter template for the transport type
+            if ( !$prepared_letter ) {
+                push @problems, 'FEHLER: keine Benachrichtigung erzeugt, Vorlage "' . $letter . '" für die Versandart "' . $letter_transport_type . '" nicht gefunden';
+                carp "No letter template '$letter' found for transport type '$letter_transport_type' (patron " . $patron->borrowernumber . ", branch " . $patron->branchcode . ")";
+            }
+            else {
+                my $message_id = C4::Letters::EnqueueLetter(
+                    {   letter                 => $prepared_letter,
+                        borrowernumber         => $patron->borrowernumber,
+                        message_transport_type => $letter_transport_type,
+                        from_address           => $admin_email_address,
+                        to_address             => $notice_email,
+                        branchcode             => $patron->branchcode
+                    }
+                );
+                # EnqueueLetter returns nothing, e.g. if the text of the letter is empty
+                if ( !$message_id ) {
+                    push @problems, 'FEHLER: keine Benachrichtigung erzeugt, die Nachricht konnte nicht in die Warteschlange gestellt werden (leerer Text?)';
+                    carp "Letter '$letter' could not be enqueued for patron " . $patron->borrowernumber;
                 }
-            );
+            }
         }
         catch {
+            push @problems, 'FEHLER: keine Benachrichtigung erzeugt, ' . ( ref($_) ? 'Fehler beim Erstellen der Vorlage' : substr( "$_", 0, 200 ) );
             carp "Error while creating a letter for patron " . $patron->borrowernumber .": @_. Letter data: "
                 . Dumper({
                             module => 'members',
@@ -217,7 +236,9 @@ sub sendLetterAction {
                             branchcode => $patron->branchcode
                         });
         };
+        return join('; ', @problems) if ( @problems );
     }
+    return;
 }
 
 sub addFeeAction {
