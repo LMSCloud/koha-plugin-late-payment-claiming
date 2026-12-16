@@ -209,6 +209,22 @@ function lmscBuildFilterRow(dt, columnDefs) {
 }
 
 /*
+ * Name of a patron for the tables of the claim cases and the claim history.
+ *
+ * From Koha 24.11 on, the core function "$patron_to_html" builds the name from the field
+ * "preferred_name" instead of "firstname". The rows of the plugin's REST routes carry no
+ * "preferred_name", so only the surname would be shown. Use the first name in that case.
+ * Older versions ignore the additional field.
+ */
+function lmscPatronName(patron, config) {
+    if ( patron == null ) {
+        return "";
+    }
+    var preferred = ( patron.preferred_name != null && patron.preferred_name !== "" ) ? patron.preferred_name : patron.firstname;
+    return $patron_to_html($.extend({}, patron, { preferred_name: preferred }), config);
+}
+
+/*
  * Fallback for Koha 22.11: "$patron_to_html" is only defined globally from
  * Koha 25.11 on (patron-format.js). On 22.11 it lives in
  * js-patron-format.inc, which is only pulled in by the "patron_search_js"
