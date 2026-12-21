@@ -133,6 +133,7 @@ fieldset.rows table {
 #add_latepayment_patron_search_form #latepayment_search_lastlettercode_filter,
 #add_latepayment_patron_search_form #latepayment_search_overduelevel_filter,
 #add_latepayment_patron_search_form #latepayment_search_validemailavailable_filter,
+#add_latepayment_patron_search_form #latepayment_search_activedebarment_filter,
 #add_latepayment_patron_search_form #latepayment_search_patronlistid_filter
 {
     width: 35em;
