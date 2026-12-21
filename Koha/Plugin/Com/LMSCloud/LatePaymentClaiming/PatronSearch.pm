@@ -84,6 +84,51 @@ sub patronColumns {
     return $self->{patronColumns};
 }
 
+=head2 dayRangeCondition
+
+Builds the condition for a selection with a range of days in the past ("from" to "to" days ago)
+on a date column. Returns the SQL condition followed by its parameters, or nothing if the
+selection contains no range.
+
+The value 0 is a valid number of days. A selection with a value that is not a number cannot
+select anybody, not even when negated.
+
+If the date is not set (NULL), the range does not apply. The negated selection ("Nicht") therefore
+includes these patrons. Without this, "NOT (NULL BETWEEN ...)" would exclude every patron without a date.
+
+=cut
+
+sub dayRangeCondition {
+    my ( $self, $column, $selection ) = @_;
+
+    my ( $from, $to ) = map { defined($_) ? $_ : '' } ( $selection->{search_from}, $selection->{search_to} );
+    s/^\s+|\s+$//g foreach ( $from, $to );
+    return if ( $from eq '' && $to eq '' );
+
+    foreach my $value ( $from, $to ) {
+        return ('0 = 1') if ( $value ne '' && $value !~ /^[0-9]+(\.[0-9]+)?$/ );
+    }
+
+    my ( $q, @params );
+    if ( $from ne '' && $to ne '' ) {
+        $q = "$column BETWEEN DATE(now() - interval ? day) AND DATE(now() - interval ? day)";
+        @params = ( $to, $from );
+    }
+    elsif ( $from ne '' ) {
+        $q = "$column <= DATE(now() - interval ? day)";
+        @params = ( $from );
+    }
+    else {
+        $q = "$column <= DATE(now() - interval ? day)";
+        @params = ( $to );
+    }
+
+    if ( $selection->{negate} && JSON->boolean($selection->{negate}) eq JSON::true )  {
+        $q = "NOT ($column IS NOT NULL AND ($q))";
+    }
+    return ( $q, @params );
+}
+
 sub buildSearchParams {
     my $self              = shift;
     my $library_id        = shift;
@@ -263,45 +308,22 @@ sub buildSearchParams {
                 }
                 push @{$query->{'-and'}}, \[ $q, @params ];
             }
-            if ( $selection->{search_field} eq 'account_expired' && ( $selection->{search_from} || $selection->{search_to} ) ) {
-                my $q = '';
-                my @params;
-                if ( $selection->{search_from} && $selection->{search_to} ) {
-                    $q = 'me.dateexpiry BETWEEN DATE(now() - interval ? day) AND DATE(now() - interval ? day)';
-                    @params = ($selection->{search_to}, $selection->{search_from});
-                }
-                elsif ( $selection->{search_from} ) {
-                    $q = 'me.dateexpiry <= DATE(now() - interval ? day)';
-                    @params = ($selection->{search_from});
-                }
-                elsif ( $selection->{search_to} ) {
-                    $q = 'me.dateexpiry <= DATE(now() - interval ? day)';
-                    @params = ($selection->{search_to});
-                }
-                if ( $selection->{negate} && JSON->boolean($selection->{negate}) eq JSON::true )  {
-                    $q = 'NOT (' . $q . ')';
-                }
-                push @{$query->{'-and'}}, \[ $q, @params ];
+            if ( $selection->{search_field} eq 'account_expired' ) {
+                my ( $q, @params ) = $self->dayRangeCondition('me.dateexpiry', $selection);
+                push @{$query->{'-and'}}, \[ $q, @params ] if ( defined($q) );
             }
-            if ( $selection->{search_field} eq 'debarred_until' && ( $selection->{search_from} || $selection->{search_to} ) ) {
-                my $q = '';
-                my @params;
-                if ( $selection->{search_from} && $selection->{search_to} ) {
-                    $q = 'me.debarred BETWEEN DATE(now() - interval ? day) AND DATE(now() - interval ? day)';
-                    @params = ($selection->{search_to}, $selection->{search_from});
-                }
-                elsif ( $selection->{search_from} ) {
-                    $q = 'me.debarred <= DATE(now() - interval ? day)';
-                    @params = ($selection->{search_from});
-                }
-                elsif ( $selection->{search_to} ) {
-                    $q = 'me.debarred <= DATE(now() - interval ? day)';
-                    @params = ($selection->{search_to});
-                }
+            if ( $selection->{search_field} eq 'debarred_until' ) {
+                my ( $q, @params ) = $self->dayRangeCondition('me.debarred', $selection);
+                push @{$query->{'-and'}}, \[ $q, @params ] if ( defined($q) );
+            }
+            if ( $selection->{search_field} eq 'debarred_active' && $selection->{search_value} ) {
+                # An active restriction is unlimited or ends after today. This is the same rule that Koha
+                # uses to set borrowers.debarred, but it does not depend on that column being up to date.
+                my $q = '(EXISTS (SELECT 1 FROM borrower_debarments bd WHERE bd.borrowernumber = me.borrowernumber AND (bd.expiration IS NULL OR bd.expiration > CURDATE())))';
                 if ( $selection->{negate} && JSON->boolean($selection->{negate}) eq JSON::true )  {
-                    $q = 'NOT (' . $q . ')';
+                    $q = 'NOT ' . $q;
                 }
-                push @{$query->{'-and'}}, \[ $q, @params ];
+                push @{$query->{'-and'}}, \[ $q ];
             }
             if ( $selection->{search_field} eq 'inactive_since' && $selection->{search_value} =~ /^([0-9]+)$/ ) {
                 my $days = $1;

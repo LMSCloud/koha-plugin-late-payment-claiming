@@ -955,11 +955,22 @@
                                         </label>
                                    </li>
                                    <li>
-                                       <label for="latepayment_search_debarreduntilfrom_filter">Benutzersperre: </label>
+                                       <label for="latepayment_search_debarreduntilfrom_filter">Benutzersperre lief ab: </label>
                                        vor&nbsp;<input type="number" name="latepayment_search_debarreduntilfrom_filter" id="latepayment_search_debarreduntilfrom_filter" step="any" min="0" class="daysrange-input">
                                        bis&nbsp;<input type="number" name="latepayment_search_debarreduntilto_filter" id="latepayment_search_debarreduntilto_filter" step="any" min="0" class="daysrange-input"> Tagen
                                        <label for="latepayment_search_debarreduntil_filter_negate" class="latepayment_search_option_negate">
                                             <input type="checkbox" name="latepayment_search_debarreduntil_filter_negate" id="latepayment_search_debarreduntil_filter_negate" value="1">
+                                            Nicht
+                                        </label>
+                                   </li>
+                                   <li>
+                                       <label for="latepayment_search_activedebarment_filter">Benutzersperre: </label>
+                                       <select id="latepayment_search_activedebarment_filter">
+                                           <option value="">Keine Auswahl</option>
+                                           <option value="yes">aktive Sperre vorhanden</option>
+                                       </select>
+                                       <label for="latepayment_search_activedebarment_filter_negate" class="latepayment_search_option_negate">
+                                            <input type="checkbox" name="latepayment_search_activedebarment_filter_negate" id="latepayment_search_activedebarment_filter_negate" value="1">
                                             Nicht
                                         </label>
                                    </li>
@@ -2208,7 +2219,7 @@
         }
         if ( $("#latepayment_search_debarreduntilfrom_filter").val().trim().length > 0 )
         {
-            var description = 'Benutzer gesperrt ';
+            var description = 'Benutzersperre lief ab ';
             if ( $("#latepayment_search_debarreduntilfrom_filter").val().trim().length > 0 )
                 description += " vor " + $("#latepayment_search_debarreduntilfrom_filter").val().trim();
             if ( $("#latepayment_search_debarreduntilto_filter").val().trim().length > 0 )
@@ -2221,6 +2232,17 @@
                                 search_from: $("#latepayment_search_debarreduntilfrom_filter").val().trim(), 
                                 search_to: $("#latepayment_search_debarreduntilto_filter").val(),
                                 negate: $("#latepayment_search_debarreduntil_filter_negate").prop('checked'),
+                                description: description });
+        }
+        if ( $("#latepayment_search_activedebarment_filter").val().trim().length > 0 )
+        {
+            var description = 'Benutzer hat eine aktive Sperre';
+            if ( $("#latepayment_search_activedebarment_filter_negate").prop('checked') == true )
+                description = 'Nicht: ' + description;
+
+            searchfields.push({ search_field: "debarred_active", 
+                                search_value: $("#latepayment_search_activedebarment_filter").val().trim(), 
+                                negate: $("#latepayment_search_activedebarment_filter_negate").prop('checked'),
                                 description: description });
         }
         if ( $("#latepayment_search_inactivesince_filter").val().trim().length > 0 )
@@ -2572,6 +2594,10 @@
                     $("#latepayment_search_debarreduntilto_filter").val(item.search_to);
                     $("#latepayment_search_debarreduntil_filter_negate").prop('checked',item.negate);
                     break;
+                case "debarred_active":
+                    $("#latepayment_search_activedebarment_filter").val(item.search_value);
+                    $("#latepayment_search_activedebarment_filter_negate").prop('checked',item.negate);
+                    break;
                 case "inactive_since":
                     $("#latepayment_search_inactivesince_filter").val(item.search_value);
                     $("#latepayment_search_inactivesince_filter_negate").prop('checked',item.negate);
@@ -2695,6 +2721,9 @@
         $("#latepayment_search_debarreduntilfrom_filter").val('');
         $("#latepayment_search_debarreduntilto_filter").val('');
         $("#latepayment_search_debarreduntil_filter_negate").prop('checked', false);
+        
+        $("#latepayment_search_activedebarment_filter")[0].selectedIndex = 0;
+        $("#latepayment_search_activedebarment_filter_negate").prop('checked', false);
         
         $("#latepayment_search_inactivesince_filter").val('');
         $("#latepayment_search_inactivesince_filter_negate").prop('checked', false);
