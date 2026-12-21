@@ -129,6 +129,62 @@ sub dayRangeCondition {
     return ( $q, @params );
 }
 
+=head2 moreSpecificConfigurationsCondition
+
+A claiming configuration applies to a library and/or a patron category ("*" = all). The precedence is
+
+    library + category  >  library + all categories  >  all libraries + category  >  all + all
+
+A patron to whom a more specific configuration applies must not be selected for a more general
+configuration, independent of whether the user selections of the more specific configuration match.
+This includes a configuration without any claiming levels ("no claim").
+
+Returns the SQL condition (and its parameters) that excludes the patrons of all more specific
+configurations that overlap with the configuration of the given library and category, or nothing if
+there is no such configuration.
+
+=cut
+
+sub moreSpecificConfigurationsCondition {
+    my ( $self, $library_id, $category_id ) = @_;
+
+    my $library  = ( $library_id  && $library_id  ne '*' ) ? $library_id  : '*';
+    my $category = ( $category_id && $category_id ne '*' ) ? $category_id : '*';
+
+    if ( !$self->{configurationScopes} ) {
+        my $rows = C4::Context->dbh->selectall_arrayref(
+            q{SELECT DISTINCT branchcode, categorycode FROM lmsc_late_payment_claim_rules},
+            { Slice => {} }
+        );
+        $self->{configurationScopes} = [ map { { library => $_->{branchcode} // '*', category => $_->{categorycode} // '*' } } @$rows ];
+    }
+
+    my $rank = sub { my ($c) = @_; return ( $c->{library} ne '*' ? 0 : 2 ) + ( $c->{category} ne '*' ? 0 : 1 ); };
+    my $own = { library => $library, category => $category };
+
+    my ( @conditions, @params );
+    foreach my $scope ( sort { $a->{library} cmp $b->{library} || $a->{category} cmp $b->{category} } @{ $self->{configurationScopes} } ) {
+        next if ( $rank->($scope) >= $rank->($own) );
+        # the scope must overlap with the own one
+        next if ( $scope->{library}  ne '*' && $library  ne '*' && $scope->{library}  ne $library );
+        next if ( $scope->{category} ne '*' && $category ne '*' && $scope->{category} ne $category );
+
+        my @parts;
+        if ( $scope->{library} ne '*' ) {
+            push @parts, 'me.branchcode = ?';
+            push @params, $scope->{library};
+        }
+        if ( $scope->{category} ne '*' ) {
+            push @parts, 'me.categorycode = ?';
+            push @params, $scope->{category};
+        }
+        push @conditions, '(' . join( ' AND ', @parts ) . ')';
+    }
+    return if ( !@conditions );
+
+    return ( 'NOT (' . join( ' OR ', @conditions ) . ')', @params );
+}
+
 sub buildSearchParams {
     my $self              = shift;
     my $library_id        = shift;
@@ -145,6 +201,11 @@ sub buildSearchParams {
     }
     if ( $category_id && $category_id ne '*' ) {
         push @{$query->{'-and'}}, \[ 'me.categorycode = ?', $category_id ];
+    }
+    {
+        # A more specific configuration always applies to its patrons, independent of its user selections.
+        my ( $q, @params ) = $self->moreSpecificConfigurationsCondition($library_id,$category_id);
+        push @{$query->{'-and'}}, \[ $q, @params ] if ( defined($q) );
     }
     if ( $level ) {
         push @{$query->{'-and'}}, \[ 'NOT EXISTS (SELECT 1 FROM lmsc_late_payment_claim lpc WHERE lpc.borrowernumber = me.borrowernumber AND lpc.level >= ? AND state IN (?,?))', $level, 'paused', 'open' ];
